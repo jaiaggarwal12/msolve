@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0d0d0d" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <link rel="stylesheet" href="/style.css" />
+  <title>MCQ Voter</title>
+</head>
+<body>
+  <div class="app">
+    <!-- Header -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo">✦</span>
+        <span class="title">MCQ&nbsp;Voter</span>
+      </div>
+      <div class="top-actions">
+        <button id="theme-btn" class="icon-btn" title="Toggle theme" aria-label="Toggle theme"></button>
+        <button id="new-btn" class="icon-btn" title="New chat" aria-label="New chat">
+          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Chat -->
+    <main id="chat" class="chat">
+      <div id="empty" class="empty">
+        <div class="empty-logo">✦</div>
+        <h1>Snap a question</h1>
+        <p>Tap <b>+</b> to add a photo. Five top AIs vote, you get the answer in seconds.</p>
+      </div>
+    </main>
+
+    <!-- Composer -->
+    <div class="composer-wrap">
+      <div id="attachments" class="attachments"></div>
+
+      <div class="composer">
+        <button id="plus-btn" class="plus" aria-label="Add">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg>
+        </button>
+        <input id="hint" class="hint-input" type="text" placeholder="Add a note (optional)…" />
+        <button id="send-btn" class="send" aria-label="Send" disabled>
+          <svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 19V5M5 12l7-7 7 7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+        </button>
+      </div>
+
+      <label class="split-toggle">
+        <input id="split" type="checkbox" />
+        <span>Split — each photo is its own question</span>
+      </label>
+    </div>
+  </div>
+
+  <!-- Attachment sheet -->
+  <div id="sheet-backdrop" class="sheet-backdrop"></div>
+  <div id="sheet" class="sheet">
+    <button class="sheet-item" data-act="camera">
+      <span class="si-ic">📷</span> Camera
+    </button>
+    <button class="sheet-item" data-act="photos">
+      <span class="si-ic">🖼️</span> Photos
+    </button>
+    <button class="sheet-item" data-act="files">
+      <span class="si-ic">📎</span> Files
+    </button>
+  </div>
+
+  <!-- Hidden native inputs -->
+  <input id="in-camera" type="file" accept="image/*" capture="environment" hidden />
+  <input id="in-photos" type="file" accept="image/*" multiple hidden />
+  <input id="in-files"  type="file" accept="image/*" multiple hidden />
+
+  <script src="/app.js"></script>
+</body>
+</html>

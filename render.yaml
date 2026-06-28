@@ -1,0 +1,17 @@
+# One-click deploy on Render (free tier). Push this repo to GitHub, then in
+# Render: New + -> Blueprint -> pick the repo. Add your API keys as env vars.
+services:
+  - type: web
+    name: mcq-voter
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: SERVER_DEADLINE_S
+        value: "11"
+      - key: EARLY_EXIT_MIN_VOTERS
+        value: "3"
+      - key: ESCALATE_AGREEMENT_BELOW
+        value: "0.7"

@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.env
+.venv/
+venv/
+*.jpg
+*.jpeg
+*.png
+!web/icon-192.png
+!web/icon-512.png
+.DS_Store
