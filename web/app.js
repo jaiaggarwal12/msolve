@@ -1,16 +1,12 @@
-/* MCQ Ensemble Voter — ChatGPT-style PWA.
- * - "+" sheet (Camera / Photos / Files), dark & light themes.
- * - Live streaming: each model's vote appears as it lands (SSE over fetch).
- * - Bulletproof: a hard 15s client guarantee finalizes the answer from whatever
- *   votes arrived, even if the server or a model hangs.
+/* MCQ Ensemble Voter + Code Solver — single app, mode dropdown at top.
+ * MCQ mode: unchanged (streaming multi-model vote).
+ * Code mode: photo(s) + optional text hint -> best-of generation + repair + stress test.
  */
 const $ = (id) => document.getElementById(id);
-const HARD_LIMIT_MS = 15000;
-
-let attachments = [];          // [{blob, url}]
+const HARD_LIMIT_MS = 15000;  // MCQ hard guarantee
 const MAX_EDGE = 1600;
 
-/* ---------- Theme ---------- */
+/* ========== Theme ========== */
 function setTheme(t) {
   document.documentElement.setAttribute("data-theme", t);
   localStorage.setItem("theme", t);
@@ -28,7 +24,43 @@ function setTheme(t) {
 $("theme-btn").onclick = () =>
   setTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
 
-/* ---------- Image downscale ---------- */
+/* ========== Mode dropdown ========== */
+let mode = localStorage.getItem("mode") || "mcq";
+
+function applyMode(m) {
+  mode = m;
+  localStorage.setItem("mode", m);
+  $("mode-label").textContent = m === "mcq" ? "MCQ\u00a0Solve" : "⌨\u00a0Code Solve";
+  document.querySelectorAll(".mode-opt").forEach(o =>
+    o.classList.toggle("active", o.dataset.mode === m));
+  $("empty-title").textContent = m === "mcq" ? "Snap a question" : "Snap a coding problem";
+  $("empty-sub").innerHTML = m === "mcq"
+    ? "Tap <b>+</b> to add a photo. Five top AIs vote, you get the answer in seconds."
+    : "Tap <b>+</b> to add photos of the problem. The solver generates, runs & stress-tests code for you.";
+  $("split-wrap").style.display = m === "mcq" ? "" : "none";
+  $("hint").placeholder = m === "mcq" ? "Add a note (optional)…" : "Language hint (e.g. C++) or notes…";
+}
+
+applyMode(mode);
+
+$("mode-btn").onclick = (e) => {
+  e.stopPropagation();
+  const open = $("mode-menu").classList.toggle("open");
+  $("mode-btn").classList.toggle("open", open);
+};
+$("mode-menu").querySelectorAll(".mode-opt").forEach(b => {
+  b.onclick = () => {
+    applyMode(b.dataset.mode);
+    $("mode-menu").classList.remove("open");
+    $("mode-btn").classList.remove("open");
+  };
+});
+document.addEventListener("click", () => {
+  $("mode-menu").classList.remove("open");
+  $("mode-btn").classList.remove("open");
+});
+
+/* ========== Image helpers ========== */
 function downscale(blobOrFile) {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(blobOrFile);
@@ -48,7 +80,9 @@ function downscale(blobOrFile) {
   });
 }
 
-/* ---------- Attachments ---------- */
+/* ========== Attachments ========== */
+let attachments = [];
+
 async function addFiles(fileList) {
   for (const f of fileList) {
     const blob = await downscale(f);
@@ -72,7 +106,7 @@ $("attachments").onclick = (e) => {
   if (i !== undefined) { attachments.splice(+i, 1); renderAttachments(); }
 };
 
-/* ---------- Attachment sheet ---------- */
+/* ========== Attachment sheet ========== */
 function openSheet(o) {
   $("sheet").classList.toggle("show", o);
   $("sheet-backdrop").classList.toggle("show", o);
@@ -93,7 +127,7 @@ document.querySelectorAll(".sheet-item").forEach((b) => {
   });
 });
 
-/* ---------- Chat helpers ---------- */
+/* ========== Chat helpers ========== */
 function clearEmpty() { const e = $("empty"); if (e) e.remove(); }
 function scrollDown() { const c = $("chat"); c.scrollTop = c.scrollHeight; }
 
@@ -110,6 +144,12 @@ function addUserMessage(imgUrls, note) {
   scrollDown();
 }
 
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+/* ========== MCQ answer card (unchanged logic) ========== */
 function addAnswerCard(modelIds) {
   const row = document.createElement("div");
   row.className = "row bot";
@@ -148,7 +188,6 @@ function finalizeCard(card, final) {
   } else {
     letter.className = "letter"; letter.textContent = final.answer;
     full.textContent = final.answer_text || "";
-    // highlight winning chips
     card.querySelectorAll(".chip.voted .v").forEach((v) => {
       if (v.textContent === final.answer) v.closest(".chip").classList.add("win");
     });
@@ -159,12 +198,6 @@ function finalizeCard(card, final) {
   scrollDown();
 }
 
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, (c) =>
-    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
-
-/* ---------- Client-side fallback tally (if server never sends 'done') ---------- */
 function localTally(votes) {
   const scores = {};
   let voters = 0;
@@ -178,15 +211,19 @@ function localTally(votes) {
   const [ans, top] = entries[0];
   const total = entries.reduce((s, [, v]) => s + v, 0);
   const winner = votes.find((m) => m.answer === ans && m.answer_text);
-  return {
-    answer: ans, answer_text: winner ? winner.answer_text : "",
-    confidence: total ? top / total : 0, voters,
-  };
+  return { answer: ans, answer_text: winner ? winner.answer_text : "",
+           confidence: total ? top / total : 0, voters };
 }
 
-/* ---------- Stream one question (SSE over fetch) with hard 15s guarantee ---------- */
+function rebuildChips(card, ids) {
+  const box = card.querySelector(".chips");
+  box.innerHTML = ids.map((id) =>
+    `<div class="chip spin" data-id="${id}"><span class="dot"></span><span class="nm">${id}</span></div>`).join("");
+}
+
+/* ========== MCQ streaming solver (untouched) ========== */
 async function solveQuestion(imgBlobs, note) {
-  const card = addAnswerCard([]); // chips filled on 'start'
+  const card = addAnswerCard([]);
   const fd = new FormData();
   imgBlobs.forEach((b, i) => fd.append("images", b, `img_${i}.jpg`));
   if (note) fd.append("text", note);
@@ -201,7 +238,6 @@ async function solveQuestion(imgBlobs, note) {
     ctrl.abort();
     finalizeCard(card, final);
   };
-  // Hard guarantee: no matter what, finalize at 15s using whatever we have.
   const timer = setTimeout(() => finish(localTally(votes)), HARD_LIMIT_MS);
 
   try {
@@ -223,42 +259,131 @@ async function solveQuestion(imgBlobs, note) {
         });
         if (!data) continue;
         const d = JSON.parse(data);
-        if (ev === "start") {
-          rebuildChips(card, d.models);
-        } else if (ev === "model") {
-          votes.push(d); updateChip(card, d);
-        } else if (ev === "done") {
-          finish(d); return;
-        }
+        if (ev === "start") { rebuildChips(card, d.models); }
+        else if (ev === "model") { votes.push(d); updateChip(card, d); }
+        else if (ev === "done") { finish(d); return; }
       }
     }
-    if (!finished) finish(localTally(votes)); // stream ended w/o 'done'
+    if (!finished) finish(localTally(votes));
   } catch (e) {
-    if (!finished) finish(localTally(votes)); // network/abort -> use partials
+    if (!finished) finish(localTally(votes));
   }
 }
 
-function rebuildChips(card, ids) {
-  const box = card.querySelector(".chips");
-  box.innerHTML = ids.map((id) =>
-    `<div class="chip spin" data-id="${id}"><span class="dot"></span><span class="nm">${id}</span></div>`).join("");
+/* ========== Code mode card ========== */
+function addCodeCard() {
+  const row = document.createElement("div");
+  row.className = "row bot";
+  row.innerHTML = `<div class="code-answer">
+      <div class="phase"><span class="phase-dot"></span><span class="phase-text">Starting…</span></div>
+      <div class="code-content"></div>
+    </div>`;
+  $("chat").appendChild(row);
+  scrollDown();
+  return row.querySelector(".code-answer");
 }
 
-/* ---------- Send ---------- */
+function updatePhase(card, text) {
+  card.querySelector(".phase-text").textContent = text;
+  scrollDown();
+}
+
+function finalizeCodeCard(card, d) {
+  card.querySelector(".phase-dot").classList.add("done");
+  card.querySelector(".phase-text").textContent =
+    d.error ? "Error" :
+    d.all_passed ? `Done · ${d.elapsed_s}s` : `Completed · best effort · ${d.elapsed_s}s`;
+
+  const confClass = d.confidence === "high" ? "conf-high" : d.confidence === "medium" ? "conf-medium" : "conf-low";
+  const confLabel = d.confidence === "high" ? "✓ High confidence" : d.confidence === "medium" ? "~ Medium confidence" : "⚠ Low confidence";
+  const stressLine = d.stress_checked > 0
+    ? `Stress-tested: ${d.stress_checked} random cases — ${d.stress_counterexample ? "⚠ counterexample found" : "all matched brute force ✓"}`
+    : "";
+
+  const sampLine = (d.samples_total > 0)
+    ? `Samples: ${d.samples_passed}/${d.samples_total} passed`
+    : "";
+
+  const code = d.code || "";
+  const content = card.querySelector(".code-content");
+  if (d.error || !code) {
+    content.innerHTML = `<div class="full" style="color:var(--bad)">Could not generate a solution: ${escapeHtml(d.error || "unknown")}</div>`;
+    return;
+  }
+  content.innerHTML = `
+    <span class="conf-badge ${confClass}">${confLabel}</span>
+    ${stressLine ? `<div class="stress-line">${escapeHtml(stressLine)}</div>` : ""}
+    ${sampLine ? `<div class="stress-line">${escapeHtml(sampLine)}</div>` : ""}
+    <div class="code-block-wrap">
+      <pre class="code-block">${escapeHtml(code)}</pre>
+      <button class="copy-btn" data-code="${encodeURIComponent(code)}">Copy</button>
+    </div>`;
+  content.querySelector(".copy-btn").onclick = async (e) => {
+    const c = decodeURIComponent(e.target.dataset.code);
+    await navigator.clipboard.writeText(c).catch(() => {});
+    e.target.textContent = "Copied!";
+    setTimeout(() => { e.target.textContent = "Copy"; }, 1500);
+  };
+  scrollDown();
+}
+
+/* ========== Code streaming solver ========== */
+async function solveCode(imgBlobs, note) {
+  const card = addCodeCard();
+  const fd = new FormData();
+  imgBlobs.forEach((b, i) => fd.append("images", b, `img_${i}.jpg`));
+  if (note) fd.append("text", note);
+
+  try {
+    const res = await fetch("/code_stream", { method: "POST", body: fd });
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+        let ev = "message", data = "";
+        chunk.split("\n").forEach((l) => {
+          if (l.startsWith("event:")) ev = l.slice(6).trim();
+          else if (l.startsWith("data:")) data += l.slice(5).trim();
+        });
+        if (!data) continue;
+        const d = JSON.parse(data);
+        if (ev === "phase") updatePhase(card, d.phase);
+        else if (ev === "candidate") updatePhase(card, `Model: ${d.model} · ${d.passed}/${d.total} samples`);
+        else if (ev === "done") { finalizeCodeCard(card, d); return; }
+      }
+    }
+  } catch (e) {
+    finalizeCodeCard(card, { error: String(e), code: "", all_passed: false,
+                             confidence: "low", elapsed_s: 0 });
+  }
+}
+
+/* ========== Send dispatcher ========== */
 async function send() {
   if (!attachments.length) return;
   const note = $("hint").value.trim();
   const items = attachments.slice();
-  const split = $("split").checked;
-  // reset composer immediately for snappy feel
   attachments = [];
   $("hint").value = "";
   renderAttachments();
 
+  if (mode === "code") {
+    addUserMessage(items.map(i => i.url), note || "Code Solve");
+    await solveCode(items.map(i => i.blob), note);
+    return;
+  }
+
+  // MCQ mode
+  const split = $("split").checked;
   if (split) {
-    // each photo = its own question; run them with limited concurrency
-    const queue = items.map((it) => it);
     let active = 0, idx = 0;
+    const queue = items.slice();
     await new Promise((resolve) => {
       const pump = () => {
         if (idx >= queue.length && active === 0) return resolve();
@@ -271,19 +396,21 @@ async function send() {
       pump();
     });
   } else {
-    addUserMessage(items.map((i) => i.url), note);
-    await solveQuestion(items.map((i) => i.blob), note);
+    addUserMessage(items.map(i => i.url), note);
+    await solveQuestion(items.map(i => i.blob), note);
   }
 }
 $("send-btn").onclick = send;
 $("hint").addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
 
-/* ---------- New chat ---------- */
+/* ========== New chat ========== */
 $("new-btn").onclick = () => {
   $("chat").innerHTML = `<div id="empty" class="empty">
       <div class="empty-logo">✦</div>
-      <h1>Snap a question</h1>
-      <p>Tap <b>+</b> to add a photo. Five top AIs vote, you get the answer in seconds.</p>
+      <h1 id="empty-title">${mode === "code" ? "Snap a coding problem" : "Snap a question"}</h1>
+      <p id="empty-sub">${mode === "code"
+        ? "Tap <b>+</b> to add photos of the problem. The solver generates, runs &amp; stress-tests code for you."
+        : "Tap <b>+</b> to add a photo. Five top AIs vote, you get the answer in seconds."}</p>
     </div>`;
   attachments = []; renderAttachments();
 };

@@ -15,9 +15,14 @@
   <div class="app">
     <!-- Header -->
     <header class="topbar">
-      <div class="brand">
+      <button id="mode-btn" class="brand mode-btn" aria-haspopup="true">
         <span class="logo">✦</span>
-        <span class="title">MCQ&nbsp;Voter</span>
+        <span class="title" id="mode-label">MCQ&nbsp;Solve</span>
+        <svg class="caret" viewBox="0 0 24 24" width="16" height="16"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <div id="mode-menu" class="mode-menu">
+        <button data-mode="mcq" class="mode-opt">✦ MCQ Solve</button>
+        <button data-mode="code" class="mode-opt">⌨ Code Solve</button>
       </div>
       <div class="top-actions">
         <button id="theme-btn" class="icon-btn" title="Toggle theme" aria-label="Toggle theme"></button>
@@ -31,8 +36,8 @@
     <main id="chat" class="chat">
       <div id="empty" class="empty">
         <div class="empty-logo">✦</div>
-        <h1>Snap a question</h1>
-        <p>Tap <b>+</b> to add a photo. Five top AIs vote, you get the answer in seconds.</p>
+        <h1 id="empty-title">Snap a question</h1>
+        <p id="empty-sub">Tap <b>+</b> to add a photo. Five top AIs vote, you get the answer in seconds.</p>
       </div>
     </main>
 
@@ -50,7 +55,8 @@
         </button>
       </div>
 
-      <label class="split-toggle">
+      <!-- MCQ-only toggle -->
+      <label id="split-wrap" class="split-toggle">
         <input id="split" type="checkbox" />
         <span>Split — each photo is its own question</span>
       </label>

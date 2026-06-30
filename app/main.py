@@ -264,6 +264,31 @@ async def solve_stream(
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+@app.post("/code_stream")
+async def code_stream(
+    images: list[UploadFile] = File(default=[]),
+    text: Optional[str] = Form(default=None),
+):
+    """SSE for ONE coding problem: best-of generation + self-repair + stress
+    testing. Code execution runs LOCALLY on this server — keep it private."""
+    img_bytes = [await f.read() for f in images] if images else []
+    from coding.solver import solve_code_events  # lazy import (keeps MCQ startup clean)
+
+    def sse(event: str, data: dict) -> str:
+        return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+    async def gen():
+        try:
+            async for item in solve_code_events(img_bytes, text):
+                yield sse(item["event"], item["data"])
+        except Exception as e:
+            yield sse("done", {"code": "", "error": str(e)[:300], "all_passed": False,
+                               "confidence": "low"})
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
 @app.get("/health")
 async def health():
     return {
