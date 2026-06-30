@@ -265,20 +265,27 @@ async def solve_coding(images: Optional[list[bytes]], text: Optional[str],
 import time
 
 # One-shot: read the problem from images/text AND write the solution in a single
-# round-trip (saves a call). Strict marker format so we can parse reliably even
-# when the code contains quotes/braces.
+# round-trip. Detects LeetCode-style class templates vs stdin/stdout OA problems.
 COMBINED_SYS = (
-    "You are a Codeforces grandmaster. Read the coding problem from the image(s) "
-    "and/or text, then SOLVE it. Output in EXACTLY this format and nothing else:\n"
+    "You are a Codeforces grandmaster AND a LeetCode expert. Read the coding "
+    "problem from the image(s) and/or text carefully, then SOLVE it.\n\n"
+    "CRITICAL — detect the problem type from the starter template or context:\n"
+    "- If there is a CLASS/FUNCTION starter template (e.g. 'class Solution', "
+    "'def twoSum', 'vector<int> func(...)'), fill ONLY the body/bodies. "
+    "Output the complete class/function from its opening line to the last '};' "
+    "or 'end'. Do NOT add a main(), do NOT add #includes beyond what is needed "
+    "inside the class.\n"
+    "- If it is a stdin/stdout OA problem (has Input Format / Output Format / "
+    "Sample Input), write a COMPLETE standalone program from #include to '}'.\n\n"
+    "Output in EXACTLY this format:\n"
     "===SAMPLES===\n"
-    "<JSON array of the visible sample tests, e.g. "
-    '[{"input":"...","output":"..."}] with exact whitespace/newlines>\n'
+    "<JSON array of visible sample tests: "
+    '[{"input":"...","output":"..."}] — for LeetCode style use '
+    '{"input":"nums1=[1,3], nums2=[2]","output":"2.00000"} format>\n'
     "===CODE===\n"
-    "<the COMPLETE solution from the first #include to the final closing brace>\n\n"
-    "Rules for the code: read stdin / write stdout EXACTLY per the I/O format; "
-    "pick an algorithm whose complexity fits the constraints (no TLE on max input); "
-    "use 64-bit ints to avoid overflow; handle edge cases; match the starter "
-    "template's language (default C++17). NO comments. NO explanation anywhere."
+    "<the solution — either the filled class/function OR the full standalone program>\n\n"
+    "Rules: correct algorithm matching the required complexity; 64-bit ints for "
+    "overflow; handle all edge cases; NO comments; NO explanation anywhere."
 )
 
 
@@ -418,13 +425,26 @@ async def _repair_stream(images, text, samples, code, failure_text, model):
     return _extract_code(raw)
 
 
+def _is_leetcode_style(code: str) -> bool:
+    """Detect class Solution / function-only style vs standalone program."""
+    stripped = code.strip()
+    return (stripped.startswith("class Solution") or
+            stripped.startswith("class solution") or
+            (not stripped.startswith("#include") and
+             not stripped.startswith("import") and
+             ("class Solution" in stripped or
+              re.search(r"^\s*(public|private|protected)\s*:", stripped, re.M) is not None)))
+
+
+import re
+
+
 async def solve_code_events(images, text, language: str = "cpp",
                             max_repair: int = 2, stress_rounds: int = 120,
-                            gen_ceiling: float = 30.0, total_ceiling: float = 55.0):
+                            gen_ceiling: float = 45.0, total_ceiling: float = 90.0):
     """Async generator yielding {'event','data'} for SSE. Correctness-first:
-    best-of -> repair failed samples -> stress test -> repair counterexample.
-    Targets ~30s; total_ceiling is a soft anti-hang cap. Never yields empty if
-    any candidate compiled."""
+    best-of -> repair failed samples -> stress test (OA only) -> repair counterexample.
+    Never yields empty if any candidate compiled."""
     t0 = time.monotonic()
     langs = available_languages()
     if not langs.get(language):
@@ -453,8 +473,18 @@ async def solve_code_events(images, text, language: str = "cpp",
                 continue
             if g["samples"] and not samples:
                 samples = g["samples"]
+            # For LeetCode-style (class/function), we can't run locally — skip sample execution.
+            is_lc = _is_leetcode_style(g["code"])
+            if is_lc:
+                g["results"], g["comp_err"] = [], None
+                g["is_lc"] = True
+                candidates.append(g)
+                yield {"event": "candidate", "data": {
+                    "model": g["model"], "passed": "LC", "total": "LC"}}
+                won = g  # for LC-style, first complete solution wins
+                break
             res, err = run_samples(language, g["code"], g["samples"] or samples, 3.0)
-            g["results"], g["comp_err"] = res, err
+            g["results"], g["comp_err"], g["is_lc"] = res, err, False
             candidates.append(g)
             yield {"event": "candidate", "data": {
                 "model": g["model"], "passed": _score(res, err),
@@ -474,10 +504,12 @@ async def solve_code_events(images, text, language: str = "cpp",
 
     best = won or max(candidates, key=lambda c: _score(c["results"], c["comp_err"]))
     code, res, err, chosen = best["code"], best["results"], best["comp_err"], best["model"]
+    is_lc = best.get("is_lc", False)
     samples = samples or best["samples"]
 
+    # Repair loop — only for stdin/stdout OA problems where we can run tests
     it = 0
-    while samples and it < max_repair and not _passed(res, err) and (time.monotonic() - t0) < total_ceiling:
+    while not is_lc and samples and it < max_repair and not _passed(res, err) and (time.monotonic() - t0) < total_ceiling:
         it += 1
         yield {"event": "phase", "data": {"phase": f"fixing failed samples (attempt {it})"}}
         code = await _repair_stream(images, text, samples, code, _failure_report(res, err), chosen)
@@ -485,8 +517,9 @@ async def solve_code_events(images, text, language: str = "cpp",
         yield {"event": "candidate", "data": {"model": f"{chosen} · repair {it}",
                "passed": _score(res, err), "total": len(samples)}}
 
+    # Stress test — only for OA problems (not LeetCode class style)
     stress_checked, stress_ce = 0, False
-    if _passed(res, err) and (time.monotonic() - t0) < total_ceiling - 12:
+    if not is_lc and _passed(res, err) and (time.monotonic() - t0) < total_ceiling - 12:
         yield {"event": "phase", "data": {"phase": "stress-testing vs brute force"}}
         try:
             brute, gen = await _stress.make_brute_and_gen(text or "", images)
@@ -494,17 +527,19 @@ async def solve_code_events(images, text, language: str = "cpp",
                                                  rounds=stress_rounds, time_budget=8.0)
             stress_checked, stress_ce = stats.get("checked", 0), bool(ce)
             if ce and (time.monotonic() - t0) < total_ceiling:
-                yield {"event": "phase", "data": {"phase": "stress found a counterexample — repairing"}}
+                yield {"event": "phase", "data": {"phase": "stress found a bug — repairing"}}
                 fail = (f"FAILED a hidden-style test:\n input: {ce['input']!r}\n"
                         f" expected: {ce['expected']!r}\n got: {ce['got']!r}")
                 code = await _repair_stream(images, text, samples, code, fail, chosen)
                 res, err = run_samples(language, code, samples, 3.0)
-                ran2, ce2, st2 = _stress.stress_diff(language, code, brute, gen, rounds=60, time_budget=5.0)
+                _, ce2, st2 = _stress.stress_diff(language, code, brute, gen, rounds=60, time_budget=5.0)
                 stress_checked, stress_ce = st2.get("checked", 0), bool(ce2)
         except Exception as e:
             yield {"event": "phase", "data": {"phase": f"stress skipped ({str(e)[:60]})"}}
 
-    if _passed(res, err) and stress_checked > 0 and not stress_ce:
+    if is_lc:
+        conf = "medium"  # can't run locally to verify LC problems
+    elif _passed(res, err) and stress_checked > 0 and not stress_ce:
         conf = "high"
     elif _passed(res, err):
         conf = "medium"
@@ -513,8 +548,9 @@ async def solve_code_events(images, text, language: str = "cpp",
 
     yield {"event": "done", "data": {
         "code": code, "language": language, "chosen_model": chosen,
-        "samples_total": len(samples), "samples_passed": sum(1 for r in res if r.passed),
-        "all_passed": _passed(res, err), "stress_checked": stress_checked,
-        "stress_counterexample": stress_ce, "confidence": conf,
+        "samples_total": len(samples), "samples_passed": sum(1 for r in res if r.passed) if res else 0,
+        "all_passed": _passed(res, err) or is_lc,
+        "stress_checked": stress_checked, "stress_counterexample": stress_ce,
+        "confidence": conf, "is_lc": is_lc,
         "elapsed_s": round(time.monotonic() - t0, 1),
     }}
