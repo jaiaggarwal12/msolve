@@ -9,3 +9,5 @@ venv/
 !web/icon-192.png
 !web/icon-512.png
 .DS_Store
+coding/_test.py
+coding/_debug.py
