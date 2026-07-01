@@ -1,6 +1,6 @@
 /* Minimal service worker: caches the app shell so it launches instantly and
  * works as an installed PWA. API calls (/solve, /solve_batch) are never cached. */
-const CACHE = "mcq-voter-v3";
+const CACHE = "mcq-voter-v4";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {

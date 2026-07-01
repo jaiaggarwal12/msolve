@@ -32,17 +32,15 @@ OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
 OPENROUTER_BASE = os.getenv("OPENROUTER_BASE", "https://openrouter.ai/api/v1")
 
 # ---- Timing budget (seconds) ----
-TOTAL_BUDGET_S = 15.0
+TOTAL_BUDGET_S = 30.0
 CLIENT_OVERHEAD_S = 4.0            # phone: capture/upload/render
 SERVER_DEADLINE_S = float(os.getenv("SERVER_DEADLINE_S", TOTAL_BUDGET_S - CLIENT_OVERHEAD_S))
 
 # Answer as soon as this many models have voted on the leading option.
-# Set to the model count so we wait for ALL of them (deadline still caps it).
 EARLY_EXIT_MIN_VOTERS = int(os.getenv("EARLY_EXIT_MIN_VOTERS", "4"))
 
-# Hard server-side deadline for the streaming endpoint (single question). The
-# client adds a little for upload/render; keep total <= ~15s click-to-answer.
-STREAM_DEADLINE_S = float(os.getenv("STREAM_DEADLINE_S", "13"))
+# Hard server-side deadline for the streaming endpoint.
+STREAM_DEADLINE_S = float(os.getenv("STREAM_DEADLINE_S", "26"))
 
 # ---- Two-pass escalation ----
 # "core"     = strong + cheap, run on EVERY question (first pass).
